@@ -1,0 +1,986 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Дашборд: Модульная утилизация ПНГ в РФ | Расширенная версия</title>
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- Leaflet CSS & JS -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        dark: '#0f172a',
+                        darker: '#020617',
+                        card: '#1e293b',
+                        accent: '#38bdf8',
+                        flare: '#f59e0b',
+                        eco: '#10b981',
+                        purple: '#a855f7'
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        body { font-family: 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background-color: #020617; color: #f8fafc; }
+        #map { height: 480px; border-radius: 0.75rem; z-index: 10; }
+        .concept-card { transition: all 0.3s ease; cursor: pointer; }
+        .concept-card:hover { transform: translateY(-5px); border-color: #38bdf8; box-shadow: 0 10px 15px -3px rgba(56, 189, 248, 0.1); }
+        .case-card { transition: all 0.3s ease; cursor: pointer; }
+        .case-card:hover { transform: translateY(-3px); border-color: #a855f7; box-shadow: 0 8px 12px -3px rgba(168, 85, 247, 0.1); }
+        ::-webkit-scrollbar { width: 8px; }
+        ::-webkit-scrollbar-track { background: #0f172a; }
+        ::-webkit-scrollbar-thumb { background: #334155; border-radius: 4px; }
+        ::-webkit-scrollbar-thumb:hover { background: #475569; }
+        .table-row-hover:hover { background-color: rgba(30, 41, 59, 0.8); }
+        .modal-overlay { background-color: rgba(2, 6, 23, 0.95); backdrop-filter: blur(8px); }
+        .detail-table th { text-align: left; padding: 8px 12px; color: #94a3b8; font-weight: 500; font-size: 12px; text-transform: uppercase; letter-spacing: 0.05em; }
+        .detail-table td { padding: 8px 12px; border-top: 1px solid #334155; }
+        .tab-button { transition: all 0.2s ease; }
+        .tab-button.active { background-color: #1e293b; color: #38bdf8; border-color: #38bdf8; }
+    </style>
+</head>
+<body class="p-4 md:p-6 lg:p-8 min-h-screen flex flex-col">
+
+    <!-- Modal Overlay for Details -->
+    <div id="modal-overlay" class="fixed inset-0 modal-overlay z-50 hidden flex items-center justify-center p-4">
+        <div id="modal-content" class="bg-card border border-slate-700 rounded-2xl max-w-3xl w-full max-h-[85vh] overflow-y-auto shadow-2xl">
+            <div class="sticky top-0 bg-card border-b border-slate-700 p-5 flex justify-between items-center">
+                <h3 id="modal-title" class="text-xl font-bold text-white">Название</h3>
+                <button id="modal-close" class="w-8 h-8 rounded-full bg-dark flex items-center justify-center hover:bg-slate-700 transition-colors">
+                    <svg class="w-4 h-4 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
+                </button>
+            </div>
+            <div id="modal-body" class="p-5">
+                <!-- Populated by JS -->
+            </div>
+        </div>
+    </div>
+
+    <!-- Header -->
+    <header class="mb-6 border-b border-slate-800 pb-4">
+        <div class="flex flex-col xl:flex-row justify-between items-start xl:items-center gap-4">
+            <div>
+                <h1 class="text-3xl font-bold text-white flex items-center gap-3">
+                    <svg class="w-8 h-8 text-accent" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"></path></svg>
+                    Рациональное использование ПНГ в РФ
+                </h1>
+                <p class="text-slate-400 mt-1">Стратегический анализ, модульные решения и экономика (Данные 2023-2025)</p>
+            </div>
+            <div class="flex flex-wrap gap-3">
+                <div class="bg-card px-4 py-2 rounded-lg border border-slate-700">
+                    <div class="text-[10px] text-slate-400 uppercase tracking-wider">Ср. уровень по РФ (2023)</div>
+                    <div class="text-2xl font-bold text-yellow-400">82.4%</div>
+                </div>
+                <div class="bg-card px-4 py-2 rounded-lg border border-slate-700">
+                    <div class="text-[10px] text-slate-400 uppercase tracking-wider">Рост переработки (2025)</div>
+                    <div class="text-2xl font-bold text-eco">+3.8% <span class="text-sm font-normal text-slate-400">до 105.6 млрд м³</span></div>
+                </div>
+                <div class="bg-card px-4 py-2 rounded-lg border border-slate-700">
+                    <div class="text-[10px] text-slate-400 uppercase tracking-wider">Целевой норматив</div>
+                    <div class="text-2xl font-bold text-accent">95.0%</div>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Content Grid -->
+    <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-8">
+        
+        <!-- Left: Map -->
+        <div class="lg:col-span-2 flex flex-col">
+            <h2 class="text-xl font-semibold mb-3 flex items-center gap-2">
+                <svg class="w-5 h-5 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3.055 11H5a2 2 0 012 2v1a2 2 0 002 2 2 2 0 012 2v2.945M8 3.935V5.5A2.5 2.5 0 0010.5 8h.5a2 2 0 012 2 2 2 0 104 0 2 2 0 012-2h1.064M15 20.488V18a2 2 0 012-2h3.064M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+                Интерактивная карта модульной инфраструктуры ПНГ
+            </h2>
+            <div id="map" class="w-full border border-slate-700 shadow-xl relative">
+                <div id="map-hint" class="absolute top-4 left-1/2 transform -translate-x-1/2 bg-blue-900/90 text-white px-5 py-2 rounded-full text-sm font-medium z-[1000] pointer-events-none transition-opacity border border-blue-500 shadow-[0_0_15px_rgba(59,130,246,0.5)]">
+                    Выберите регион для просмотра кейсов
+                </div>
+            </div>
+        </div>
+
+        <!-- Right: Region Data Dashboard -->
+        <div class="flex flex-col h-full">
+            <h2 class="text-xl font-semibold mb-3 text-slate-200">Технологический сценарий</h2>
+            <div id="region-panel" class="bg-card rounded-xl p-5 border border-slate-700 shadow-xl flex-grow flex flex-col relative overflow-hidden h-[480px]">
+                
+                <!-- Empty State -->
+                <div id="empty-state" class="absolute inset-0 flex flex-col items-center justify-center text-slate-500 bg-card z-10">
+                    <svg class="w-16 h-16 mb-4 opacity-50" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M15 15l-2 5L9 9l11 4-5 2zm0 0l5 5M7.188 2.239l.777 2.897M5.136 7.965l-2.898-.777M13.95 4.05l-2.122 2.122m-5.657 5.656l-2.12 2.122"></path></svg>
+                    <p class="text-center px-4">Карточка региона и реальные кейсы загрузятся здесь</p>
+                </div>
+
+                <!-- Data State -->
+                <div id="data-state" class="flex flex-col h-full opacity-0 pointer-events-none transition-opacity duration-300">
+                    <h3 id="panel-title" class="text-2xl font-bold text-white mb-1">Регион</h3>
+                    <p id="panel-desc" class="text-sm text-slate-400 mb-4 pb-3 border-b border-slate-700">Описание условий</p>
+
+                    <div class="grid grid-cols-2 gap-3 mb-4">
+                        <div class="bg-dark rounded-lg p-3 border border-slate-800">
+                            <div class="text-[10px] text-slate-400 uppercase mb-1">Утилизация</div>
+                            <div id="panel-utilization" class="text-xl font-bold text-white">-</div>
+                            <div class="w-full bg-slate-800 rounded-full h-1 mt-2">
+                                <div id="panel-bar" class="bg-eco h-1 rounded-full" style="width: 0%"></div>
+                            </div>
+                        </div>
+                        <div class="bg-dark rounded-lg p-3 border border-slate-800">
+                            <div class="text-[10px] text-slate-400 uppercase mb-1">Потери (Факел)</div>
+                            <div id="panel-flared" class="text-xl font-bold text-flare">-</div>
+                            <div class="text-[10px] text-slate-500 mt-1">млрд куб.м / год</div>
+                        </div>
+                    </div>
+                    <div id="company-case-box" class="bg-blue-900/20 rounded-lg p-3 border border-blue-900/50 flex flex-col justify-center mb-4">
+                        <div class="text-[10px] text-blue-400 uppercase mb-1 font-bold">Лидер региона</div>
+                        <div id="panel-company" class="text-sm font-bold text-white leading-tight">-</div>
+                    </div>
+
+                    <h4 class="text-xs font-bold text-slate-300 uppercase tracking-wider mb-2">Рекомендуемые решения:</h4>
+                    <div id="panel-recommendations" class="flex flex-col gap-2 flex-grow overflow-y-auto pr-1">
+                        <!-- Populated by JS -->
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Strategy Table Section -->
+    <div class="mb-8 bg-card border border-slate-700 rounded-xl p-5 shadow-lg">
+        <div class="flex items-center gap-3 mb-4">
+            <div class="bg-purple-900/50 p-2 rounded-lg text-purple-400">
+                <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"></path></svg>
+            </div>
+            <h2 class="text-xl font-semibold text-white">Стратегический выбор: Капитальное строительство vs Модульные решения</h2>
+        </div>
+        <div class="overflow-x-auto">
+            <table class="w-full text-left text-sm text-slate-300 min-w-[800px]">
+                <thead class="text-xs text-slate-400 uppercase bg-dark border-b border-slate-700">
+                    <tr>
+                        <th class="px-4 py-3">Параметр</th>
+                        <th class="px-4 py-3 border-l border-slate-700 text-red-400 w-2/5">Традиционный ГПЗ / Трубопровод</th>
+                        <th class="px-4 py-3 border-l border-slate-700 text-eco w-2/5">Модульная установка (Plug & Play)</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr class="border-b border-slate-800 table-row-hover">
+                        <td class="px-4 py-3 font-medium text-white">Срок реализации</td>
+                        <td class="px-4 py-3 border-l border-slate-800">5–10 лет (только госэкспертиза до 90 дней)</td>
+                        <td class="px-4 py-3 border-l border-slate-800 font-bold text-eco">1–6 месяцев</td>
+                    </tr>
+                    <tr class="border-b border-slate-800 table-row-hover">
+                        <td class="px-4 py-3 font-medium text-white">Капитальные затраты (CAPEX)</td>
+                        <td class="px-4 py-3 border-l border-slate-800">Экстремально высокие (триллионы руб., напр. Амурский ГПЗ)</td>
+                        <td class="px-4 py-3 border-l border-slate-800 text-eco">Низкие / Средние</td>
+                    </tr>
+                    <tr class="border-b border-slate-800 table-row-hover">
+                        <td class="px-4 py-3 font-medium text-white">Срок монтажа на месте</td>
+                        <td class="px-4 py-3 border-l border-slate-800">1,5–3 года</td>
+                        <td class="px-4 py-3 border-l border-slate-800 text-eco">15–20 дней</td>
+                    </tr>
+                    <tr class="border-b border-slate-800 table-row-hover">
+                        <td class="px-4 py-3 font-medium text-white">Окупаемость</td>
+                        <td class="px-4 py-3 border-l border-slate-800">Отложенная (7–15 лет)</td>
+                        <td class="px-4 py-3 border-l border-slate-800 font-bold text-eco">Быстрая (1–2 года)</td>
+                    </tr>
+                    <tr class="table-row-hover">
+                        <td class="px-4 py-3 font-medium text-white">Зависимость от дебита</td>
+                        <td class="px-4 py-3 border-l border-slate-800">Критическая (риск «мертвого актива» при падении добычи)</td>
+                        <td class="px-4 py-3 border-l border-slate-800 text-eco">Гибкая (масштабирование/перебазировка блоков)</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- Tabs for Technologies and Cases -->
+    <div class="mb-6">
+        <div class="flex flex-wrap gap-2 border-b border-slate-700 pb-2">
+            <button id="tab-modular" class="tab-button active px-5 py-2 rounded-t-lg text-sm font-medium bg-card text-accent border border-slate-700 border-b-transparent -mb-[2px]">🔬 Модульные технологии</button>
+            <button id="tab-traditional" class="tab-button px-5 py-2 rounded-t-lg text-sm font-medium text-slate-400 hover:text-white hover:bg-card/50 transition-colors">🏭 Традиционные решения</button>
+            <button id="tab-cases" class="tab-button px-5 py-2 rounded-t-lg text-sm font-medium text-slate-400 hover:text-white hover:bg-card/50 transition-colors">✅ Готовые кейсы</button>
+        </div>
+    </div>
+
+    <!-- Tab Content: Modular Technologies -->
+    <div id="content-modular" class="tab-content">
+        <div class="mb-4">
+            <p class="text-xs text-slate-500 flex items-center gap-2">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+                Нажмите на любую карточку, чтобы увидеть подробную экономику и технические параметры
+            </p>
+        </div>
+        <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4" id="tech-modular-grid">
+            <!-- Populated by JS -->
+        </div>
+    </div>
+
+    <!-- Tab Content: Traditional Solutions -->
+    <div id="content-traditional" class="tab-content hidden">
+        <div class="mb-4">
+            <p class="text-xs text-slate-500 flex items-center gap-2">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+                Классические капиталоёмкие решения для зрелых месторождений с развитой инфраструктурой
+            </p>
+        </div>
+        <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4" id="tech-traditional-grid">
+            <!-- Populated by JS -->
+        </div>
+    </div>
+
+    <!-- Tab Content: Real Cases -->
+    <div id="content-cases" class="tab-content hidden">
+        <div class="mb-4">
+            <p class="text-xs text-slate-500 flex items-center gap-2">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+                Нажмите на карточку кейса, чтобы увидеть подробности внедрения
+            </p>
+        </div>
+        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4" id="cases-grid">
+            <!-- Populated by JS -->
+        </div>
+    </div>
+
+    <script>
+        // ========== DETAILED DATABASES ==========
+        
+        // Modular Technologies Database
+        const techDetailsDB = {
+            ai: {
+                title: "Цифровой сценарий (ЦОД и Майнинг)",
+                icon: "🧠",
+                color: "text-blue-400",
+                shortDesc: "Снижение себестоимости добычи 1 BTC до $12 000 при цене ПНГ 1000 руб/тыс м³. Окупаемость: 16–20 месяцев.",
+                fullDesc: "Мобильные дата-центры в контейнерном исполнении, размещаемые непосредственно на месторождениях. Используют попутный газ для генерации электроэнергии, которая питает вычислительное оборудование (ASIC-майнеры, GPU-серверы для ИИ).",
+                specs: [
+                    { label: "Типовая мощность", value: "1–10 МВт" },
+                    { label: "CAPEX (1 МВт)", value: "₽180–250 млн" },
+                    { label: "OPEX (год)", value: "₽15–20 млн" },
+                    { label: "Срок окупаемости", value: "16–20 месяцев" },
+                    { label: "Производитель", value: "BitRiver, BitCluster, Россети Цифра" }
+                ],
+                equipment: ["Контейнерные ЦОД 40ft High Cube", "ГПЭС 1–2,5 МВт (Jenbacher, Caterpillar)", "Системы иммерсионного охлаждения", "ASIC-майнеры Antminer S21 / Whatsminer M60"],
+                examples: [
+                    { name: "BitRiver & Газпром нефть", desc: "ЦОД на 100 МВт в ЯНАО, 2024 г." },
+                    { name: "Роснефть — Ванкор", desc: "Пилотный проект майнинга на ПНГ, 2023 г." }
+                ],
+                roi: "IRR 45–60% при цене BTC > $30 000"
+            },
+            gtl: {
+                title: "Химический GTL (Метанол / МПР)",
+                icon: "⚗️",
+                color: "text-teal-400",
+                shortDesc: "Установки «Плазма 3» экономят до 316 млн руб/год. Себестоимость метанола 8-10 тыс. руб/т.",
+                fullDesc: "Технология «Gas-to-Liquids» с применением мягкого парового риформинга (МПР). Позволяет перерабатывать ПНГ в метанол и синтетические углеводороды непосредственно на промысле.",
+                specs: [
+                    { label: "Производительность", value: "5–50 тыс. т/год" },
+                    { label: "CAPEX (10 тыс. т/год)", value: "₽1,2–1,8 млрд" },
+                    { label: "Себестоимость метанола", value: "8–10 тыс. руб/т" },
+                    { label: "Рыночная цена метанола", value: "35–60 тыс. руб/т" },
+                    { label: "Срок окупаемости", value: "2,5–4 года" }
+                ],
+                equipment: ["Реактор мягкого парового риформинга", "Блок синтеза метанола", "Система очистки от сероводорода", "Криогенный блок выделения ШФЛУ"],
+                examples: [
+                    { name: "«Плазма 3» (Сколтех)", desc: "Опытная установка, экономия 316 млн руб/год" },
+                    { name: "НОВАТЭК — Ярудейское", desc: "Установка деэтанизации конденсата" }
+                ],
+                roi: "NPV > ₽2 млрд за 10 лет при масштабе 50 тыс. т/год"
+            },
+            agro: {
+                title: "Агро-кубы (Квадрогенерация)",
+                icon: "🌱",
+                color: "text-green-400",
+                shortDesc: "Выработка 4 фракций: Электричество + Тепло + Холод + Очищенный CO2 для теплиц.",
+                fullDesc: "Комплексное использование энергии ПНГ в арктических условиях. ГПЭС вырабатывает электроэнергию, тепло утилизируется для обогрева, АБХМ производит холод, а очищенный CO2 подаётся в теплицы.",
+                specs: [
+                    { label: "Типовой модуль", value: "1–5 МВт эл. + 2–10 МВт тепл." },
+                    { label: "CAPEX (1 МВт комплекс)", value: "₽350–500 млн" },
+                    { label: "Площадь теплиц", value: "0,5–2 га" },
+                    { label: "Урожайность (огурцы)", value: "120–180 кг/м²/год" },
+                    { label: "Срок окупаемости", value: "3–5 лет" }
+                ],
+                equipment: ["ГПЭС с системой утилизации тепла", "АБХМ (абсорбционная холодильная машина)", "Система очистки CO2 (адсорбция PSA)", "Автоматизированный тепличный комплекс"],
+                examples: [
+                    { name: "Газпром нефть — Новый Порт", desc: "Тепличный комплекс на ПНГ, 2023 г." },
+                    { name: "Норникель — Арктик-СПГ", desc: "Агрокомплекс в условиях вечной мерзлоты" }
+                ],
+                roi: "Снижение затрат на северный завоз овощей на 40–60%"
+            },
+            protein: {
+                title: "Синтетический белок (Газоприн)",
+                icon: "🧫",
+                color: "text-pink-400",
+                shortDesc: "Бактерии-метанотрофы перерабатывают метан в кормовой протеин. План к 2028 г. — 30 тыс. тонн.",
+                fullDesc: "Биотехнологическое производство кормового белка с использованием метанокисляющих бактерий. Процесс идёт в ферментёрах при подаче метана, кислорода и минеральных солей. Продукт содержит до 70% протеина.",
+                specs: [
+                    { label: "Типовая мощность", value: "1–10 тыс. т/год" },
+                    { label: "CAPEX (1 тыс. т/год)", value: "₽800 млн – 1,2 млрд" },
+                    { label: "Себестоимость", value: "₽45–60 / кг белка" },
+                    { label: "Рыночная цена", value: "₽120–180 / кг (кормовой)" },
+                    { label: "Срок окупаемости", value: "4–6 лет" }
+                ],
+                equipment: ["Ферментёры объёмом 50–200 м³", "Система подготовки газа и воздуха", "Центрифуги и сушилки биомассы", "Установка грануляции готового продукта"],
+                examples: [
+                    { name: "Газпром нефть — Омский НПЗ", desc: "Опытная установка 1 000 т/год, 2024 г." },
+                    { name: "СИБУР — Тобольск", desc: "Планируемое производство 10 000 т/год к 2027 г." }
+                ],
+                roi: "Потенциал импортозамещения рыбной муки на ₽15–20 млрд/год"
+            },
+            pyrolysis: {
+                title: "Пиролиз и Нанотрубки",
+                icon: "⚛️",
+                color: "text-gray-400",
+                shortDesc: "Установки Graphetron превращают ПНГ в углеродные нанотрубки, занимая 80% мирового рынка.",
+                fullDesc: "Технология каталитического пиролиза метана без доступа кислорода. Продукты: водород и высококачественный углеродный материал. Процесс безуглеродный, весь углерод связывается в твёрдый продукт.",
+                specs: [
+                    { label: "Производительность", value: "0,5–5 тыс. т углерода/год" },
+                    { label: "CAPEX (1 тыс. т/год)", value: "₽1,5–2,5 млрд" },
+                    { label: "Цена нанотрубок", value: "$30–100 / кг" },
+                    { label: "Выход водорода", value: "250–300 кг/т ПНГ" },
+                    { label: "Срок окупаемости", value: "3–4 года" }
+                ],
+                equipment: ["Реактор пиролиза (плазменный или каталитический)", "Система выделения водорода (PSA)", "Установка очистки и упаковки углерода", "Криогенное хранение жидкого водорода (опция)"],
+                examples: [
+                    { name: "OCSiAl (Новосибирск)", desc: "Graphetron 50, 80% мирового рынка нанотрубок" },
+                    { name: "Газпром — Оренбург", desc: "Пилотная установка пиролиза ПНГ, 2025 г." }
+                ],
+                roi: "Рентабельность > 30% при экспорте нанотрубок и водорода"
+            },
+            gpes: {
+                title: "Мобильные ГПЭС / ГТЭС",
+                icon: "⚡",
+                color: "text-yellow-500",
+                shortDesc: "Электрический КПД ГПЭС достигает 44–48%. Кейс Мессояхи: 114 тыс. м³ → 543 тыс. кВт*ч.",
+                fullDesc: "Газопоршневые и газотурбинные электростанции в блочно-модульном исполнении. Обеспечивают энергоснабжение промыслов с попутной утилизацией тепла.",
+                specs: [
+                    { label: "Мощностной ряд", value: "0,5–25 МВт (ГПЭС), 2,5–50 МВт (ГТЭС)" },
+                    { label: "Электрический КПД", value: "44–48% (ГПЭС), 28–35% (ГТЭС)" },
+                    { label: "CAPEX (1 МВт)", value: "₽120–180 млн" },
+                    { label: "Расход газа (1 МВт)", value: "280–320 м³/час" },
+                    { label: "Срок окупаемости", value: "2–3 года при цене э/э > ₽5/кВт*ч" }
+                ],
+                equipment: ["Газопоршневые агрегаты Jenbacher, MWM, Caterpillar", "Газотурбинные установки Siemens, Solar Turbines", "Блочные трансформаторные подстанции", "Система АСУ ТП и удалённого мониторинга"],
+                examples: [
+                    { name: "Газпром нефть — Мессояха", desc: "543 тыс. кВт*ч за 46 суток, 114 тыс. м³ ПНГ" },
+                    { name: "Роснефть — Ванкор", desc: "ГТЭС 200 МВт на ПНГ" }
+                ],
+                roi: "IRR 25–35% при замещении дизельной генерации"
+            },
+            printing3d: {
+                title: "3D-печать запчастей",
+                icon: "⚙️",
+                color: "text-orange-400",
+                shortDesc: "Использование дешевой энергии ПНГ для питания лазерных принтеров, печатающих детали из металла.",
+                fullDesc: "Аддитивное производство металлических деталей и запчастей непосредственно на месторождении. Энергоёмкий процесс становится рентабельным при использовании дешёвой энергии ПНГ.",
+                specs: [
+                    { label: "Типовой модуль", value: "1–3 принтера SLM/DED" },
+                    { label: "CAPEX (комплект)", value: "₽80–150 млн" },
+                    { label: "Энергопотребление", value: "15–50 кВт/принтер" },
+                    { label: "Экономия на логистике", value: "до ₽50 млн/год" },
+                    { label: "Срок окупаемости", value: "1,5–2,5 года" }
+                ],
+                equipment: ["3D-принтеры SLM (селективное лазерное плавление)", "Установки DED (прямое подведение энергии)", "Камера для термообработки деталей", "Сканер для обратного инжиниринга"],
+                examples: [
+                    { name: "Газпром нефть — Харасавэй", desc: "Пилотный цех 3D-печати запчастей, 2024 г." },
+                    { name: "Росатом — аддитивные технологии", desc: "Печать деталей для нефтегаза" }
+                ],
+                roi: "Снижение складских запасов на 30–50%, сокращение простоев"
+            }
+        };
+
+        // Traditional Solutions Database
+        const traditionalDB = {
+            petrochem: {
+                title: "Глубокая нефтехимия",
+                icon: "🏭",
+                color: "text-purple-400",
+                shortDesc: "Переработка ШФЛУ в полимеры и нефтехимическую продукцию на крупных комплексах.",
+                fullDesc: "Классический подход для зрелых месторождений с развитой инфраструктурой. Извлечение широкой фракции лёгких углеводородов (ШФЛУ) с последующей переработкой в полимеры, синтетические каучуки и другую нефтехимическую продукцию.",
+                specs: [
+                    { label: "Мощность переработки", value: "0,5–5 млн т ШФЛУ/год" },
+                    { label: "CAPEX (ГПЗ 1 млрд м³/год)", value: "₽15–30 млрд" },
+                    { label: "Выход целевых продуктов", value: "этан 30–40%, пропан-бутан 40–50%" },
+                    { label: "NPV (10 лет)", value: "₽20–50 млрд" },
+                    { label: "Срок окупаемости", value: "5–8 лет" }
+                ],
+                equipment: ["Установка низкотемпературной сепарации", "Колонны деметанизации и деэтанизации", "Газофракционирующая установка", "Пиролизные печи для производства олефинов"],
+                examples: [
+                    { name: "СИБУР — ЗапСибНефтехим", desc: "Крупнейший нефтехимический комплекс РФ" },
+                    { name: "Роснефть — Оренбургнефть", desc: "Очистка ПНГ от сероводорода, рост утилизации в 4 раза" }
+                ],
+                roi: "Рентабельность 15–25% в зависимости от конъюнктуры"
+            },
+            injection: {
+                title: "Закачка в пласт (ППД)",
+                icon: "💉",
+                color: "text-blue-300",
+                shortDesc: "Обратная закачка газа в пласт для поддержания пластового давления и увеличения нефтеотдачи.",
+                fullDesc: "Технология сайклинг-процесса: ПНГ после подготовки закачивается обратно в продуктивный пласт. Позволяет одновременно утилизировать газ и повысить коэффициент извлечения нефти (КИН) на 5–15%.",
+                specs: [
+                    { label: "Объём закачки", value: "до 5 млрд м³/год на крупных проектах" },
+                    { label: "CAPEX (компрессорная станция)", value: "₽2–5 млрд" },
+                    { label: "Увеличение КИН", value: "5–15%" },
+                    { label: "OPEX (год)", value: "₽200–500 млн" },
+                    { label: "Срок окупаемости", value: "3–6 лет" }
+                ],
+                equipment: ["Дожимные компрессорные станции", "Установка осушки газа", "Нагнетательные скважины", "Система мониторинга пластового давления"],
+                examples: [
+                    { name: "ЛУКОЙЛ — ХМАО", desc: "Масштабная закачка ПНГ для ППД, уровень утилизации 97,5%" },
+                    { name: "Роснефть — Ванкор", desc: "Сайклинг-процесс на газоконденсатных залежах" }
+                ],
+                roi: "Дополнительная добыча нефти окупает затраты на закачку"
+            }
+        };
+
+        // Cases Database
+        const casesDB = [
+            {
+                id: "lukoil_hmao",
+                title: "ЛУКОЙЛ — ХМАО",
+                region: "ХМАО / Пермь / Коми",
+                icon: "🏭",
+                color: "text-eco",
+                shortDesc: "Лидер утилизации ПНГ в РФ. В 2024 году введено 6 новых объектов.",
+                fullDesc: "Компания ЛУКОЙЛ достигла уровня утилизации 97,5% в ХМАО. Реализована комбинация технологий: закачка в пласт для ППД, строительство мини-ГПЗ, поставки на газопереработку и использование ГПЭС для энергоснабжения промыслов.",
+                metrics: [
+                    { label: "Уровень утилизации", value: "97,5%" },
+                    { label: "Инвестиции 2024", value: "₽12 млрд" },
+                    { label: "Новых объектов", value: "6" },
+                    { label: "Снижение выбросов CO₂", value: "2,1 млн т/год" }
+                ],
+                technologies: ["ГПЭС", "Закачка в пласт (ППД)", "Мини-ГПЗ"],
+                year: "2024"
+            },
+            {
+                id: "gazprom_bitriver",
+                title: "Газпром нефть & BitRiver",
+                region: "ЯНАО / Арктика",
+                icon: "🧠",
+                color: "text-blue-400",
+                shortDesc: "Строительство ЦОД на 100 МВт для майнинга на попутном газе.",
+                fullDesc: "Соглашение о развёртывании модульных дата-центров на месторождениях Газпром нефти в ЯНАО. Электроэнергия вырабатывается из ПНГ, который ранее сжигался на факелах.",
+                metrics: [
+                    { label: "Мощность ЦОД", value: "100 МВт" },
+                    { label: "Утилизация ПНГ", value: "до 300 млн м³/год" },
+                    { label: "Инвестиции", value: "₽5 млрд" },
+                    { label: "Срок реализации", value: "2024–2026 гг." }
+                ],
+                technologies: ["ЦОД / Майнинг", "ГПЭС", "Иммерсионное охлаждение"],
+                year: "2024–2026"
+            },
+            {
+                id: "rosneft_orenburg",
+                title: "Роснефть — Оренбургнефть",
+                region: "Волго-Урал",
+                icon: "⚗️",
+                color: "text-purple-400",
+                shortDesc: "Запатентованная технология очистки ПНГ от сероводорода увеличила использование в 4 раза.",
+                fullDesc: "Уникальная технология очистки высокосернистого ПНГ позволяет доводить газ до требований ГОСТ и направлять на переработку. Ранее такой газ сжигался из-за невозможности транспортировки.",
+                metrics: [
+                    { label: "Рост утилизации", value: "в 4 раза" },
+                    { label: "Общие инвестиции Роснефти", value: "₽303 млрд" },
+                    { label: "Снижение выбросов SO₂", value: "95%" },
+                    { label: "Срок окупаемости", value: "4 года" }
+                ],
+                technologies: ["Сероочистка", "Аминовая очистка", "Производство серы"],
+                year: "2023–2024"
+            },
+            {
+                id: "plasma3_skoltech",
+                title: "Установка «Плазма 3»",
+                region: "Сколтех / Тестовый полигон",
+                icon: "⚡",
+                color: "text-teal-400",
+                shortDesc: "Экономия до 316 млн руб/год за счёт отказа от закупки метанола.",
+                fullDesc: "Разработка Сколтеха: модульная установка GTL для производства метанола и синтетических углеводородов из ПНГ. Применяется плазмохимический метод конверсии.",
+                metrics: [
+                    { label: "Экономия в год", value: "₽316 млн" },
+                    { label: "Производительность", value: "12 500 т/год" },
+                    { label: "CAPEX", value: "₽850 млн" },
+                    { label: "Срок окупаемости", value: "2,7 года" }
+                ],
+                technologies: ["GTL", "Плазмохимия", "Синтез метанола"],
+                year: "2024–2025"
+            },
+            {
+                id: "gazprom_messoyakha",
+                title: "ГПЭС на Мессояхе",
+                region: "ЯНАО / Восточная Мессояха",
+                icon: "⚡",
+                color: "text-yellow-500",
+                shortDesc: "За 46 суток утилизировано 114 тыс. м³ ПНГ с выработкой 543 тыс. кВт*ч.",
+                fullDesc: "Мобильная газопоршневая электростанция была оперативно развёрнута на Восточно-Мессояхском месторождении для утилизации ПНГ в период ограничений приёма газа в трубопровод.",
+                metrics: [
+                    { label: "Утилизация ПНГ", value: "114 000 м³" },
+                    { label: "Выработка э/э", value: "543 000 кВт*ч" },
+                    { label: "Период работы", value: "46 суток" },
+                    { label: "КПД установки", value: "44%" }
+                ],
+                technologies: ["ГПЭС", "Контейнерное исполнение", "Удалённый мониторинг"],
+                year: "2024"
+            },
+            {
+                id: "sibur_zapsib",
+                title: "СИБУР — ЗапСибНефтехим",
+                region: "Тобольск / Западная Сибирь",
+                icon: "🏭",
+                color: "text-purple-400",
+                shortDesc: "Крупнейший нефтехимический комплекс РФ, перерабатывающий ШФЛУ.",
+                fullDesc: "ЗапСибНефтехим — крупнейшее нефтехимическое предприятие России. Перерабатывает ШФЛУ, поставляемую с месторождений ПНГ, в полиэтилен и полипропилен.",
+                metrics: [
+                    { label: "Мощность", value: "2,5 млн т/год" },
+                    { label: "Инвестиции", value: "$9,5 млрд" },
+                    { label: "Рабочих мест", value: "5 000+" },
+                    { label: "Экспортная выручка", value: "$1,5 млрд/год" }
+                ],
+                technologies: ["Пиролиз", "Полимеризация", "Газофракционирование"],
+                year: "2020–2025"
+            },
+            {
+                id: "ocsi_al",
+                title: "OCSiAl — Graphetron",
+                region: "Новосибирск / Люксембург",
+                icon: "⚛️",
+                color: "text-gray-400",
+                shortDesc: "Производство одностенных углеродных нанотрубок, 80% мирового рынка.",
+                fullDesc: "Компания OCSiAl разработала технологию Graphetron — плазменный реактор для синтеза одностенных углеродных нанотрубок из углеводородных газов (включая ПНГ).",
+                metrics: [
+                    { label: "Мощность", value: "90 т/год" },
+                    { label: "Доля рынка", value: "80% мирового" },
+                    { label: "Цена продукта", value: "$30–100 / кг" },
+                    { label: "Выручка 2024", value: ">$100 млн" }
+                ],
+                technologies: ["Плазменный пиролиз", "Синтез нанотрубок", "Graphetron 50/100"],
+                year: "2024–2026"
+            },
+            {
+                id: "rosneft_vankor",
+                title: "Роснефть — Ванкор",
+                region: "Восточная Сибирь",
+                icon: "⚡",
+                color: "text-yellow-500",
+                shortDesc: "ГТЭС 200 МВт на ПНГ, обеспечивающая энергоснабжение кластера.",
+                fullDesc: "На Ванкорском кластере построена газотурбинная электростанция мощностью 200 МВт, работающая на попутном нефтяном газе. Обеспечивает электроэнергией 4 месторождения.",
+                metrics: [
+                    { label: "Мощность ГТЭС", value: "200 МВт" },
+                    { label: "Утилизация ПНГ", value: "> 2 млрд м³/год" },
+                    { label: "Уровень утилизации", value: "98,6%" },
+                    { label: "Инвестиции", value: "₽18 млрд" }
+                ],
+                technologies: ["ГТЭС", "Система сбора газа", "ППД"],
+                year: "2023–2025"
+            }
+        ];
+
+        // Regions Data
+        const conceptsDB = {
+            "ai": { icon: "🧠", title: "ЦОД и Майнинг", color: "text-blue-400", dbKey: "ai" },
+            "agro": { icon: "🌱", title: "Агрокубы (Квадрогенерация)", color: "text-green-400", dbKey: "agro" },
+            "pyrolysis": { icon: "⚛️", title: "Нанотрубки (Graphetron)", color: "text-gray-400", dbKey: "pyrolysis" },
+            "protein": { icon: "🧫", title: "Синтетический белок", color: "text-pink-400", dbKey: "protein" },
+            "gtl": { icon: "⚗️", title: "Модульный Метанол / МПР", color: "text-teal-400", dbKey: "gtl" },
+            "gpes": { icon: "⚡", title: "Высокоэффективные ГПЭС", color: "text-yellow-500", dbKey: "gpes" },
+            "3d": { icon: "⚙️", title: "3D-печать металлом", color: "text-orange-400", dbKey: "printing3d" },
+            "petrochem": { icon: "🏭", title: "Глубокая нефтехимия", color: "text-purple-400", dbKey: "petrochem" },
+            "injection": { icon: "💉", title: "Закачка в пласт (ППД)", color: "text-blue-300", dbKey: "injection" }
+        };
+
+        const regionsData = [
+            {
+                id: "hmao",
+                name: "ХМАО / Пермь / Коми",
+                coords: [61.0, 71.5],
+                radius: 12,
+                utilization: 97.5,
+                flared: 1.2,
+                company: "ЛУКОЙЛ (Кейс 2024 г.)",
+                desc: "Лидер утилизации (97.5%). В 2024 введено 6 новых объектов. Активно применяется комбинация закачки в пласт (ППД) и поставок на собственные мини-ГПЗ.",
+                concepts: [
+                    { id: "gpes", reason: "Реконструкция компрессорных станций и использование эффективных газопоршневых машин." },
+                    { id: "protein", reason: "Наличие инфраструктуры для вывоза синтетического кормового протеина на агрорынки." },
+                    { id: "injection", reason: "Масштабная закачка ПНГ в пласт для поддержания давления и увеличения нефтеотдачи." }
+                ]
+            },
+            {
+                id: "yanao",
+                name: "ЯНАО / Арктика",
+                coords: [67.0, 75.0],
+                radius: 10,
+                utilization: 88.0,
+                flared: 2.5,
+                company: "Газпром нефть & BitRiver",
+                desc: "Регион вечной мерзлоты. Классические трубы строить дорого. Компания Газпром нефть заключила соглашение с BitRiver для развертывания ИТ-ЦОД.",
+                concepts: [
+                    { id: "ai", reason: "Модульные ЦОД решают проблему 'запертого' газа. Охлаждение арктическим воздухом снижает CAPEX." },
+                    { id: "agro", reason: "Квадрогенерация (с подачей очищенного CO2) обеспечит вахтовиков продовольствием." }
+                ]
+            },
+            {
+                id: "vsib",
+                name: "Восточная Сибирь",
+                coords: [67.8, 83.5],
+                radius: 9,
+                utilization: 75.0,
+                flared: 3.1,
+                company: "Малые / Удаленные активы",
+                desc: "Изолированные месторождения без транспортной инфраструктуры. Вывоз продукции только вертолетами или по зимникам.",
+                concepts: [
+                    { id: "gtl", reason: "Установки 'Плазма 3' (метанол) прямо на промысле экономят сотни миллионов на закупке ингибиторов." },
+                    { id: "ai", reason: "Абсолютно нулевая стоимость электроэнергии делает окупаемость майнинга (16-20 мес) идеальной." },
+                    { id: "3d", reason: "Сложнейшая логистика запчастей делает 3D-печать на месте экономически супер-выгодной." }
+                ]
+            },
+            {
+                id: "tatar",
+                name: "Волго-Урал (Оренбург/Татарстан)",
+                coords: [55.3, 51.0],
+                radius: 9,
+                utilization: 98.0,
+                flared: 0.1,
+                company: "Роснефть / Татнефть",
+                desc: "Инвестиции Роснефти (более 303 млрд руб). В Оренбургнефти запатентована уникальная технология очистки ПНГ от сероводорода.",
+                concepts: [
+                    { id: "gtl", reason: "Глубокая переработка (Мягкий паровой риформинг) очищенного газа." },
+                    { id: "pyrolysis", reason: "Производство высокомаржинальных углеродных нанотрубок (OCSiAl)." },
+                    { id: "petrochem", reason: "Дальнейшее углубление переработки ШФЛУ на существующих мощностях." }
+                ]
+            },
+            {
+                id: "sakhalin",
+                name: "Сахалин и Шельф",
+                coords: [52.0, 142.0],
+                radius: 7,
+                utilization: 97.0,
+                flared: 0.3,
+                company: "Сахалин Энерджи / Роснефть",
+                desc: "Островная логистика и морские платформы. Жесткие экологические стандарты и сложные климатические условия.",
+                concepts: [
+                    { id: "pyrolysis", reason: "Производство водорода прямо на острове с перспективой экспорта в страны АТР." },
+                    { id: "petrochem", reason: "Дальнейшее углубление переработки (ШФЛУ) на существующих мощностях." }
+                ]
+            }
+        ];
+
+        // ========== RENDER FUNCTIONS ==========
+        
+        function renderModularGrid() {
+            const grid = document.getElementById('tech-modular-grid');
+            grid.innerHTML = '';
+            
+            const techs = [
+                { key: 'ai', icon: '🧠', color: 'blue', title: 'Цифровой сценарий (ЦОД и Майнинг)', desc: techDetailsDB.ai.shortDesc },
+                { key: 'gtl', icon: '⚗️', color: 'teal', title: 'Химический GTL (Метанол / МПР)', desc: techDetailsDB.gtl.shortDesc },
+                { key: 'agro', icon: '🌱', color: 'green', title: 'Агро-кубы (Квадрогенерация)', desc: techDetailsDB.agro.shortDesc },
+                { key: 'protein', icon: '🧫', color: 'pink', title: 'Синтетический белок (Газоприн)', desc: techDetailsDB.protein.shortDesc },
+                { key: 'pyrolysis', icon: '⚛️', color: 'gray', title: 'Пиролиз и Нанотрубки', desc: techDetailsDB.pyrolysis.shortDesc },
+                { key: 'gpes', icon: '⚡', color: 'yellow', title: 'Мобильные ГПЭС / ГТЭС', desc: techDetailsDB.gpes.shortDesc },
+                { key: 'printing3d', icon: '⚙️', color: 'orange', title: '3D-печать запчастей', desc: techDetailsDB.printing3d.shortDesc }
+            ];
+            
+            techs.forEach(tech => {
+                const card = createTechCard(tech.key, tech.icon, tech.color, tech.title, tech.desc);
+                card.addEventListener('click', () => openTechModal(tech.key));
+                grid.appendChild(card);
+            });
+        }
+
+        function renderTraditionalGrid() {
+            const grid = document.getElementById('tech-traditional-grid');
+            grid.innerHTML = '';
+            
+            const techs = [
+                { key: 'petrochem', icon: '🏭', color: 'purple', title: 'Глубокая нефтехимия', desc: traditionalDB.petrochem.shortDesc },
+                { key: 'injection', icon: '💉', color: 'blue', title: 'Закачка в пласт (ППД)', desc: traditionalDB.injection.shortDesc }
+            ];
+            
+            techs.forEach(tech => {
+                const card = createTechCard(tech.key, tech.icon, tech.color, tech.title, tech.desc);
+                card.addEventListener('click', () => openTraditionalModal(tech.key));
+                grid.appendChild(card);
+            });
+        }
+
+        function createTechCard(key, icon, color, title, desc) {
+            const card = document.createElement('div');
+            card.className = 'concept-card bg-card border border-slate-700 rounded-xl p-4 flex flex-col';
+            const bgColor = `bg-${color}-900/50`;
+            const textColor = `text-${color}-400`;
+            
+            card.innerHTML = `
+                <div class="flex items-center gap-3 mb-2">
+                    <div class="w-10 h-10 rounded-lg ${bgColor} flex items-center justify-center ${textColor}">
+                        <span class="text-xl">${icon}</span>
+                    </div>
+                    <h3 class="font-bold text-slate-200 text-sm">${title}</h3>
+                </div>
+                <p class="text-xs text-slate-400 leading-relaxed mb-3">${desc}</p>
+                <div class="mt-auto pt-2 text-[10px] text-accent flex items-center gap-1">
+                    <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+                    Нажмите для подробностей
+                </div>
+            `;
+            return card;
+        }
+
+        function renderCasesGrid() {
+            const grid = document.getElementById('cases-grid');
+            grid.innerHTML = '';
+            
+            casesDB.forEach(caseItem => {
+                const card = document.createElement('div');
+                card.className = 'case-card bg-card border border-slate-700 rounded-xl p-4 flex flex-col';
+                
+                card.innerHTML = `
+                    <div class="flex items-center gap-2 mb-3">
+                        <span class="text-2xl">${caseItem.icon}</span>
+                        <div>
+                            <h4 class="font-bold text-white text-sm">${caseItem.title}</h4>
+                            <p class="text-[10px] text-slate-400">${caseItem.region}</p>
+                        </div>
+                    </div>
+                    <p class="text-xs text-slate-300 mb-3 leading-relaxed">${caseItem.shortDesc}</p>
+                    <div class="flex flex-wrap gap-1 mt-auto">
+                        ${caseItem.technologies.slice(0, 3).map(t => `<span class="text-[9px] bg-dark px-2 py-0.5 rounded text-slate-400">${t}</span>`).join('')}
+                    </div>
+                    <div class="mt-3 pt-2 border-t border-slate-800 flex justify-between items-center">
+                        <span class="text-[10px] text-slate-500">${caseItem.year}</span>
+                        <span class="text-[10px] text-accent flex items-center gap-1">
+                            <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+                            Подробнее
+                        </span>
+                    </div>
+                `;
+                
+                card.addEventListener('click', () => openCaseModal(caseItem));
+                grid.appendChild(card);
+            });
+        }
+
+        // ========== MODAL FUNCTIONS ==========
+        
+        function openTechModal(techKey) {
+            const tech = techDetailsDB[techKey];
+            if (!tech) return;
+            openModalWithContent(tech.icon + ' ' + tech.title, buildTechModalBody(tech));
+        }
+
+        function openTraditionalModal(techKey) {
+            const tech = traditionalDB[techKey];
+            if (!tech) return;
+            openModalWithContent(tech.icon + ' ' + tech.title, buildTechModalBody(tech));
+        }
+
+        function buildTechModalBody(tech) {
+            const specsHtml = tech.specs.map(s => `<tr><th>${s.label}</th><td class="text-white">${s.value}</td></tr>`).join('');
+            const equipmentHtml = tech.equipment.map(e => `<li class="flex items-start gap-2"><span class="text-accent">•</span><span class="text-slate-300">${e}</span></li>`).join('');
+            const examplesHtml = tech.examples.map(e => `
+                <div class="bg-dark rounded-lg p-3 border border-slate-700">
+                    <div class="font-bold text-white text-sm">${e.name}</div>
+                    <div class="text-xs text-slate-400">${e.desc || e.value || ''}</div>
+                </div>
+            `).join('');
+            
+            return `
+                <p class="text-slate-300 mb-4 leading-relaxed">${tech.fullDesc}</p>
+                <div class="mb-4">
+                    <h4 class="text-sm font-bold text-white mb-2">📊 Экономические показатели</h4>
+                    <table class="detail-table w-full">
+                        ${specsHtml}
+                        <tr><th>ROI / Рентабельность</th><td class="text-eco font-bold">${tech.roi}</td></tr>
+                    </table>
+                </div>
+                <div class="mb-4">
+                    <h4 class="text-sm font-bold text-white mb-2">🔧 Необходимое оборудование</h4>
+                    <ul class="space-y-1">${equipmentHtml}</ul>
+                </div>
+                <div>
+                    <h4 class="text-sm font-bold text-white mb-2">🏆 Реальные примеры внедрения</h4>
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-3">${examplesHtml}</div>
+                </div>
+            `;
+        }
+
+        function openCaseModal(caseItem) {
+            const metricsHtml = caseItem.metrics.map(m => `<tr><th>${m.label}</th><td class="text-white">${m.value}</td></tr>`).join('');
+            const techHtml = caseItem.technologies.map(t => `<span class="bg-dark px-3 py-1 rounded-full text-xs text-slate-300 border border-slate-700">${t}</span>`).join('');
+            
+            const content = `
+                <div class="flex items-center gap-2 mb-4">
+                    <span class="bg-purple-900/50 text-purple-400 px-3 py-1 rounded-full text-xs">${caseItem.region}</span>
+                    <span class="bg-dark text-slate-400 px-3 py-1 rounded-full text-xs">${caseItem.year}</span>
+                </div>
+                <p class="text-slate-300 mb-4 leading-relaxed">${caseItem.fullDesc}</p>
+                <div class="mb-4">
+                    <h4 class="text-sm font-bold text-white mb-2">📊 Ключевые метрики</h4>
+                    <table class="detail-table w-full">${metricsHtml}</table>
+                </div>
+                <div>
+                    <h4 class="text-sm font-bold text-white mb-2">🔧 Применённые технологии</h4>
+                    <div class="flex flex-wrap gap-2">${techHtml}</div>
+                </div>
+            `;
+            
+            openModalWithContent(caseItem.icon + ' ' + caseItem.title, content);
+        }
+
+        function openModalWithContent(title, bodyHtml) {
+            document.getElementById('modal-title').innerHTML = title;
+            document.getElementById('modal-body').innerHTML = bodyHtml;
+            document.getElementById('modal-overlay').classList.remove('hidden');
+        }
+
+        function closeModal() {
+            document.getElementById('modal-overlay').classList.add('hidden');
+        }
+
+        // ========== MAP FUNCTIONS ==========
+        
+        const map = L.map('map', {
+            center: [63.5, 85.0],
+            zoom: 3,
+            zoomControl: false,
+            attributionControl: false
+        });
+
+        L.control.zoom({ position: 'topright' }).addTo(map);
+        L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+            subdomains: 'abcd',
+            maxZoom: 19
+        }).addTo(map);
+
+        let activeMarker = null;
+
+        regionsData.forEach(region => {
+            let color = '#10b981';
+            if (region.utilization < 90) color = '#f59e0b';
+            if (region.utilization < 80) color = '#ef4444';
+
+            const circle = L.circleMarker(region.coords, {
+                radius: region.radius,
+                fillColor: color,
+                color: color,
+                weight: 2,
+                opacity: 0.8,
+                fillOpacity: 0.5
+            }).addTo(map);
+
+            circle.bindTooltip(`<b>${region.name}</b><br>Утилизация: ${region.utilization}%`, {
+                className: 'bg-darker text-white border-slate-700',
+                direction: 'top'
+            });
+
+            circle.on('click', () => {
+                if (activeMarker) activeMarker.setStyle({ weight: 2, fillOpacity: 0.5 });
+                circle.setStyle({ weight: 4, fillOpacity: 0.9, color: '#38bdf8' });
+                activeMarker = circle;
+                updateDashboard(region);
+                document.getElementById('map-hint').style.opacity = '0';
+            });
+        });
+
+        function updateDashboard(region) {
+            document.getElementById('empty-state').classList.add('hidden');
+            const dataState = document.getElementById('data-state');
+            dataState.classList.remove('opacity-0', 'pointer-events-none');
+            
+            document.getElementById('panel-title').innerText = region.name;
+            document.getElementById('panel-desc').innerText = region.desc;
+            document.getElementById('panel-company').innerText = region.company;
+            
+            const utilEl = document.getElementById('panel-utilization');
+            utilEl.innerText = `${region.utilization}%`;
+            utilEl.className = 'text-xl font-bold ' + 
+                (region.utilization >= 95 ? 'text-eco' : 
+                (region.utilization >= 85 ? 'text-yellow-400' : 'text-red-400'));
+            
+            const bar = document.getElementById('panel-bar');
+            bar.style.width = `${region.utilization}%`;
+            bar.className = 'h-1 rounded-full ' + 
+                (region.utilization >= 95 ? 'bg-eco' : 
+                (region.utilization >= 85 ? 'bg-yellow-400' : 'bg-red-400'));
+
+            document.getElementById('panel-flared').innerText = region.flared;
+
+            const recContainer = document.getElementById('panel-recommendations');
+            recContainer.innerHTML = '';
+
+            region.concepts.forEach(concept => {
+                const dbInfo = conceptsDB[concept.id];
+                if (!dbInfo) return;
+                
+                const cardHtml = `
+                    <div class="bg-dark/80 border border-slate-700 hover:border-slate-500 transition-colors rounded-lg p-3 flex gap-3 items-start cursor-pointer" data-tech-key="${concept.id}" data-db-key="${dbInfo.dbKey || concept.id}">
+                        <div class="text-2xl mt-1">${dbInfo.icon}</div>
+                        <div>
+                            <div class="font-bold text-sm ${dbInfo.color}">${dbInfo.title}</div>
+                            <div class="text-[11px] text-slate-300 mt-1 leading-snug">${concept.reason}</div>
+                        </div>
+                    </div>
+                `;
+                recContainer.innerHTML += cardHtml;
+            });
+            
+            // Add click listeners
+            document.querySelectorAll('#panel-recommendations > div').forEach(card => {
+                card.addEventListener('click', () => {
+                    const dbKey = card.getAttribute('data-db-key');
+                    const techKey = card.getAttribute('data-tech-key');
+                    
+                    // Check all databases
+                    if (dbKey && techDetailsDB[dbKey]) {
+                        openTechModal(dbKey);
+                    } else if (dbKey && traditionalDB[dbKey]) {
+                        openTraditionalModal(dbKey);
+                    } else if (techKey === '3d') {
+                        openTechModal('printing3d');
+                    } else if (techKey && techDetailsDB[techKey]) {
+                        openTechModal(techKey);
+                    }
+                });
+            });
+        }
+
+        // ========== TAB SWITCHING ==========
+        
+        function switchTab(tabId) {
+            document.querySelectorAll('.tab-button').forEach(btn => btn.classList.remove('active', 'bg-card', 'text-accent', 'border-slate-700', 'border-b-transparent'));
+            document.querySelectorAll('.tab-button').forEach(btn => {
+                btn.classList.add('text-slate-400');
+                btn.classList.remove('bg-card', 'border', 'border-slate-700');
+            });
+            
+            const activeBtn = document.getElementById(`tab-${tabId}`);
+            activeBtn.classList.add('active', 'bg-card', 'text-accent', 'border', 'border-slate-700', 'border-b-transparent');
+            activeBtn.classList.remove('text-slate-400');
+            
+            document.querySelectorAll('.tab-content').forEach(c => c.classList.add('hidden'));
+            document.getElementById(`content-${tabId}`).classList.remove('hidden');
+        }
+
+        // ========== INITIALIZATION ==========
+        
+        renderModularGrid();
+        renderTraditionalGrid();
+        renderCasesGrid();
+        
+        document.getElementById('tab-modular').addEventListener('click', () => switchTab('modular'));
+        document.getElementById('tab-traditional').addEventListener('click', () => switchTab('traditional'));
+        document.getElementById('tab-cases').addEventListener('click', () => switchTab('cases'));
+        
+        document.getElementById('modal-close').addEventListener('click', closeModal);
+        document.getElementById('modal-overlay').addEventListener('click', (e) => {
+            if (e.target === document.getElementById('modal-overlay')) closeModal();
+        });
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape') closeModal();
+        });
+    </script>
+</body>
+</html>
